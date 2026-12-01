@@ -168,6 +168,16 @@ export const createValidator = (callback: ValidationCallback, initialData: Recor
     }
 
     /**
+     * The validation paths exactly as they were given to `validate` and
+     * `touch`, with wildcard patterns kept intact.
+     *
+     * The "Precognition-Validate-Only" header is built from these instead of
+     * the expanded `touched` set, so the header stays constant-size
+     * regardless of the array length.
+     */
+    let validationPaths: Array<string> = []
+
+    /**
      * Validation errors state.
      */
     let errors: ValidationErrors = {}
@@ -281,6 +291,44 @@ export const createValidator = (callback: ValidationCallback, initialData: Recor
     let validator = createValidator()
 
     /**
+     * Render the touched set for the "Precognition-Validate-Only" header.
+     *
+     * A wildcard pattern whose expansion is fully covered by the touched set
+     * is emitted once instead of its expanded paths, keeping the header
+     * constant-size. A partially covered pattern, after a single-item reset
+     * or when the data holds untouched entries, falls back to the touched
+     * concrete paths so resets and new items keep their expanded behavior.
+     */
+    const collapseTouchedPaths = (patterns: Array<string>, data: Record<string, unknown>): Array<string> => {
+        const wildcardPatterns = patterns.filter((pattern) => pattern.includes('*'))
+        const emitted = new Set<string>()
+        const paths: Array<string> = []
+
+        touched.forEach((path) => {
+            const matched = wildcardPatterns.filter((pattern) => keyMatchesPattern(path, pattern))
+
+            const collapsed = matched.find((pattern) => ! emitted.has(pattern)
+                && expandWildcardPaths(pattern, data).every((candidate) => touched.includes(candidate)))
+
+            if (collapsed !== undefined) {
+                emitted.add(collapsed)
+
+                paths.push(collapsed)
+
+                return
+            }
+
+            if (matched.some((pattern) => emitted.has(pattern))) {
+                return
+            }
+
+            paths.push(path)
+        })
+
+        return paths
+    }
+
+    /**
      * Resolve the configuration.
      */
     const resolveConfig = (
@@ -293,12 +341,14 @@ export const createValidator = (callback: ValidationCallback, initialData: Recor
             ...instanceConfig,
         }
 
-        const only = Array.from(config.only ?? config.validate ?? touched)
+        const given = config.only ?? config.validate
+        const only = Array.from(given ?? touched)
+        const validateOnly = given ? Array.from(given) : collapseTouchedPaths(validationPaths, data)
 
         return {
             ...instanceConfig,
             ...merge({}, globalConfig, instanceConfig),
-            only,
+            only: validateOnly,
             timeout: config.timeout ?? 5000,
             onValidationError: (response, error) => {
                 [
@@ -383,6 +433,8 @@ export const createValidator = (callback: ValidationCallback, initialData: Recor
 
             setTouched([...touched, ...only]).forEach((listener) => listener())
 
+            validationPaths = [...new Set([...validationPaths, ...only])]
+
             validator(config ?? {})
 
             return
@@ -398,6 +450,8 @@ export const createValidator = (callback: ValidationCallback, initialData: Recor
 
         if (name.includes('*') || get(oldData, name) !== value) {
             setTouched([name, ...touched]).forEach((listener) => listener())
+
+            validationPaths = [...new Set([name, ...validationPaths])]
 
             validator(config ?? {})
         }
@@ -432,6 +486,8 @@ export const createValidator = (callback: ValidationCallback, initialData: Recor
 
             setTouched([...touched, ...inputs]).forEach((listener) => listener())
 
+            validationPaths = [...new Set([...validationPaths, ...inputs])]
+
             return form
         },
         validating: () => validating,
@@ -457,6 +513,8 @@ export const createValidator = (callback: ValidationCallback, initialData: Recor
         reset(...names) {
             if (names.length === 0) {
                 setTouched([]).forEach((listener) => listener())
+
+                validationPaths = []
             } else {
                 const newTouched = [...touched]
 
@@ -469,6 +527,8 @@ export const createValidator = (callback: ValidationCallback, initialData: Recor
                 })
 
                 setTouched(newTouched).forEach((listener) => listener())
+
+                validationPaths = validationPaths.filter((path) => ! names.includes(path))
             }
 
             return form
