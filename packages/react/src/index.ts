@@ -5,6 +5,7 @@ import { useRef, useState } from 'react'
 import { Form } from './types.js'
 
 export { client, Form }
+export type { PrecognitionPath } from 'laravel-precognition'
 
 export const useForm = <Data extends Record<string, unknown>>(method: RequestMethod | (() => RequestMethod), url: string | (() => string), input: Data, config: ValidationConfig = {}): Form<Data> => {
     /**

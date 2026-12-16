@@ -5,6 +5,7 @@ import { get, set } from 'es-toolkit/compat'
 import { Form } from './types.js'
 
 export { client, Form }
+export type { PrecognitionPath } from 'laravel-precognition'
 
 export default function (Alpine: TAlpine) {
     Alpine.magic('form', (el) => <Data extends Record<string, unknown>>(method: RequestMethod | (() => RequestMethod), url: string | (() => string), inputs: Data, config: ValidationConfig = {}): Data & Form<Data> => {

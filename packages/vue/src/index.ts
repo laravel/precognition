@@ -5,6 +5,7 @@ import { cloneDeep } from 'es-toolkit'
 import { get, set } from 'es-toolkit/compat'
 
 export { client, Form }
+export type { PrecognitionPath } from 'laravel-precognition'
 
 export const useForm = <Data extends Record<string, unknown>>(method: RequestMethod | (() => RequestMethod), url: string | (() => string), inputs: Data | (() => Data), config: ValidationConfig = {}): Data & Form<Data> => {
     /**
