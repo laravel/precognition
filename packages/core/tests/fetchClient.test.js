@@ -383,6 +383,26 @@ describe('fetchClient', () => {
             expect(response.data).toEqual({ ok: 1 })
             expect(global.fetch.mock.calls[0][1].signal).toBe(signal)
         })
+
+        it('uses a given signal it cannot stop listening to as is', async () => {
+            global.fetch = vi.fn().mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                headers: new Headers({ 'content-type': 'application/json' }),
+                json: () => Promise.resolve({ ok: 1 }),
+            })
+            const signal = { aborted: false, addEventListener: vi.fn() }
+
+            const response = await fetchHttpClient.request({
+                method: 'get',
+                url: 'https://laravel.com/api/users',
+                signal,
+                timeout: 1000,
+            })
+
+            expect(response.data).toEqual({ ok: 1 })
+            expect(signal.addEventListener).not.toHaveBeenCalled()
+        })
     })
 
     it('parses text responses when content-type is not JSON', async () => {

@@ -171,7 +171,10 @@ export function createFetchClient(options: FetchClientOptions = {}) {
             let timedOut = false
             let cancel: (() => void) | undefined
             const timeout = config.timeout ?? 30000
-            const canFollowGivenSignal = !givenSignal || typeof givenSignal.addEventListener === 'function'
+            const canFollowGivenSignal = !givenSignal || (
+                typeof givenSignal.addEventListener === 'function'
+                && typeof givenSignal.removeEventListener === 'function'
+            )
 
             if (timeout > 0 && canFollowGivenSignal) {
                 const controller = new AbortController()
