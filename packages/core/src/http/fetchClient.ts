@@ -161,20 +161,22 @@ export function createFetchClient(options: FetchClientOptions = {}) {
             }
 
             // Handle timeout. A given signal (such as the one Precognition uses
-            // to cancel a superseded request) still cancels the request, until
-            // its body is read, and the timeout applies too. A timeout is a
-            // failure, not a cancel.
+            // to cancel a superseded request) still cancels the request, with
+            // its reason, until its body is read, and the timeout applies too.
+            // A timeout is a failure, not a cancel. A signal that can't be
+            // listened to, such as a mock, is used as is, without a timeout.
             const givenSignal = config.signal
             let signal = givenSignal
             let timeoutId: ReturnType<typeof setTimeout> | undefined
             let timedOut = false
             let cancel: (() => void) | undefined
             const timeout = config.timeout ?? 30000
+            const canFollowGivenSignal = !givenSignal || typeof givenSignal.addEventListener === 'function'
 
-            if (timeout > 0) {
+            if (timeout > 0 && canFollowGivenSignal) {
                 const controller = new AbortController()
 
-                cancel = () => controller.abort()
+                cancel = () => controller.abort(givenSignal?.reason)
 
                 if (givenSignal?.aborted) {
                     cancel()
@@ -236,6 +238,11 @@ export function createFetchClient(options: FetchClientOptions = {}) {
                     throw timedOut
                         ? new HttpNetworkError(`Request timed out after ${timeout}ms`)
                         : new HttpCancelledError()
+                }
+
+                // A given signal that timed out, such as AbortSignal.timeout().
+                if (error instanceof DOMException && error.name === 'TimeoutError') {
+                    throw new HttpNetworkError(error.message)
                 }
 
                 if (error instanceof TypeError) {

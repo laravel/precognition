@@ -218,9 +218,10 @@ describe('fetchClient', () => {
     })
 
     describe('timeout', () => {
-        // Like fetch: pending until its signal aborts, rejected at once if it already has.
+        // Like fetch: pending until its signal aborts, then rejected with the
+        // signal's reason, at once if it has already aborted.
         const fetchUntilAborted = () => vi.fn().mockImplementation((_, { signal }) => new Promise((_, reject) => {
-            const abort = () => reject(new DOMException('Aborted', 'AbortError'))
+            const abort = () => reject(signal.reason)
 
             if (signal.aborted) {
                 abort()
@@ -284,7 +285,7 @@ describe('fetchClient', () => {
                 status: 200,
                 headers: new Headers({ 'content-type': 'application/json' }),
                 json: () => new Promise((_, reject) => {
-                    signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+                    signal.addEventListener('abort', () => reject(signal.reason))
                 }),
             }))
             const controller = new AbortController()
@@ -328,6 +329,59 @@ describe('fetchClient', () => {
                 signal: controller.signal,
                 timeout: 1000,
             })).rejects.toThrow(HttpCancelledError)
+        })
+
+        it('keeps the reason the given signal aborts with', async () => {
+            global.fetch = fetchUntilAborted()
+            const controller = new AbortController()
+            const reason = new Error('expected reason')
+
+            const request = fetchHttpClient.request({
+                method: 'get',
+                url: 'https://laravel.com/api/users',
+                signal: controller.signal,
+                timeout: 1000,
+            })
+            const assertion = expect(request).rejects.toBe(reason)
+
+            controller.abort(reason)
+            await assertion
+        })
+
+        it('throws HttpNetworkError when the given signal times out', async () => {
+            global.fetch = fetchUntilAborted()
+            const controller = new AbortController()
+
+            const request = fetchHttpClient.request({
+                method: 'get',
+                url: 'https://laravel.com/api/users',
+                signal: controller.signal,
+                timeout: 1000,
+            })
+            const assertion = expect(request).rejects.toThrow(HttpNetworkError)
+
+            controller.abort(new DOMException('Signal timed out', 'TimeoutError'))
+            await assertion
+        })
+
+        it('uses a given signal it cannot listen to as is', async () => {
+            global.fetch = vi.fn().mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                headers: new Headers({ 'content-type': 'application/json' }),
+                json: () => Promise.resolve({ ok: 1 }),
+            })
+            const signal = { aborted: false }
+
+            const response = await fetchHttpClient.request({
+                method: 'get',
+                url: 'https://laravel.com/api/users',
+                signal,
+                timeout: 1000,
+            })
+
+            expect(response.data).toEqual({ ok: 1 })
+            expect(global.fetch.mock.calls[0][1].signal).toBe(signal)
         })
     })
 
