@@ -106,6 +106,7 @@ export type Config = {
     onNotFound?: StatusHandler,
     onConflict?: StatusHandler,
     onLocked?: StatusHandler,
+    onError?: (error: unknown) => unknown,
     onFinish?: () => void,
 }
 

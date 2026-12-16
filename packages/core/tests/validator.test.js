@@ -599,6 +599,51 @@ it('calls globally configured onSuccess handler', async () => {
     expect(response.data).toBe('response-data')
 })
 
+it('calls locally configured onError handler', async () => {
+    let error = null
+    mockClient.mockImplementation(async () => {
+        throw new HttpResponseError(precognitionFailedResponse({ status: 500 }))
+    })
+    const validator = createValidator((client) => client.post('/users', {}))
+
+    validator.validate('name', 'Tim', {
+        onError: (e) => error = e,
+    })
+    await vi.advanceTimersByTimeAsync(1500)
+
+    expect(error).toBeInstanceOf(HttpResponseError)
+    expect(error.response.status).toBe(500)
+})
+
+it('calls globally configured onError handler', async () => {
+    let error = null
+    mockClient.mockImplementation(async () => {
+        throw new HttpResponseError(precognitionFailedResponse({ status: 500 }))
+    })
+    const validator = createValidator((client) => client.post('/users', {}, {
+        onError: (e) => error = e,
+    }))
+
+    validator.validate('name', 'Tim')
+    await vi.advanceTimersByTimeAsync(1500)
+
+    expect(error.response.status).toBe(500)
+})
+
+it('does not call the onError handler on a validation error', async () => {
+    mockClient.mockImplementation(async () => {
+        throw new HttpResponseError(precognitionFailedResponse({ data: { errors: { name: ['Required'] } } }))
+    })
+    const onError = vi.fn()
+    const validator = createValidator((client) => client.post('/users', {}))
+
+    validator.validate('name', '', { onError })
+    await vi.advanceTimersByTimeAsync(1500)
+
+    expect(onError).not.toHaveBeenCalled()
+    expect(validator.errors()).toEqual({ name: ['Required'] })
+})
+
 it('local config overrides global config', async () => {
     let response
     mockClient.mockImplementation(async () => precognitionSuccessResponse({ data: 'response-data' }))

@@ -593,6 +593,75 @@ it('returns a cancelled request error via rejected promise', async () => {
     })
 })
 
+it('can handle a server error response via the onError handler', async () => {
+    expect.assertions(2)
+
+    const error = new HttpResponseError({ headers: { precognition: 'true' }, status: 500, data: {} })
+    mockClient.mockRejectedValueOnce(error)
+
+    await client.get('https://laravel.com', {}, {
+        onError: (e) => {
+            expect(e).toBe(error)
+
+            return 'expected value'
+        },
+    }).then((value) => expect(value).toBe('expected value'))
+})
+
+it('can handle a network error via the onError handler', async () => {
+    expect.assertions(1)
+
+    const { HttpNetworkError } = await import('../src/http/errors')
+    const error = new HttpNetworkError()
+    mockClient.mockRejectedValueOnce(error)
+
+    await client.get('https://laravel.com', {}, {
+        onError: (e) => expect(e).toBe(error),
+    })
+})
+
+it('prefers a status handler over the onError handler', async () => {
+    expect.assertions(1)
+
+    mockClient.mockRejectedValueOnce(new HttpResponseError({ headers: { precognition: 'true' }, status: 409, data: {} }))
+    const onError = vi.fn()
+
+    await client.get('https://laravel.com', {}, {
+        onConflict: () => null,
+        onError,
+    })
+
+    expect(onError).not.toHaveBeenCalled()
+})
+
+it('does not pass a cancelled request to the onError handler', async () => {
+    expect.assertions(2)
+
+    const { HttpCancelledError } = await import('../src/http/errors')
+    mockClient.mockRejectedValueOnce(new HttpCancelledError())
+    const onError = vi.fn()
+
+    await client.get('https://laravel.com', {}, { onError }).catch((e) => {
+        expect(e).toBeInstanceOf(HttpCancelledError)
+    })
+
+    expect(onError).not.toHaveBeenCalled()
+})
+
+it('calls the onError handler before the onFinish handler', async () => {
+    expect.assertions(1)
+
+    mockClient.mockRejectedValueOnce(new Error('expected error'))
+    const calls = []
+
+    await client.get('https://laravel.com', {}, {
+        onError: () => calls.push('onError'),
+        onFinish: () => calls.push('onFinish'),
+    })
+
+    expect(calls).toEqual(['onError', 'onFinish'])
+})
+
 it('can specify the request fingerprint via config', async () => {
     expect.assertions(1)
 

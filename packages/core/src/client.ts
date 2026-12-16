@@ -2,7 +2,7 @@ import { merge } from 'es-toolkit/compat'
 import { Config, Client, RequestFingerprintResolver, StatusHandler, SuccessResolver, RequestMethod } from './types.js'
 import { hasFiles } from './form.js'
 import { HttpClient, HttpResponse } from './http/types.js'
-import { HttpResponseError } from './http/errors.js'
+import { HttpCancelledError, HttpResponseError } from './http/errors.js'
 import { fetchHttpClient } from './http/fetchClient.js'
 
 /**
@@ -162,7 +162,7 @@ const request = (userConfig: Config = {}): Promise<unknown> => {
         return statusHandler(payload as HttpResponse) ?? payload
     }, (error) => {
         if (isNotServerGeneratedError(error)) {
-            return Promise.reject(error)
+            return handleError(config, error)
         }
 
         const httpError = error as HttpResponseError
@@ -172,7 +172,7 @@ const request = (userConfig: Config = {}): Promise<unknown> => {
         }
 
         const statusHandler = resolveStatusHandler(config, httpError.response.status)
-            ?? ((_, error) => Promise.reject(error))
+            ?? ((_, error) => handleError(config, error))
 
         return statusHandler(httpError.response, httpError)
     }).finally(config.onFinish ?? (() => null))
@@ -259,6 +259,19 @@ const validatePrecognitionResponse = (response: HttpResponse): void => {
  */
 const isNotServerGeneratedError = (error: unknown): boolean => {
     return !(error instanceof HttpResponseError) || typeof error.response?.status !== 'number'
+}
+
+/**
+ * Pass an error no status handler handles, such as a server or network
+ * error, to the "onError" handler. A cancelled request is expected
+ * and is not considered a failure.
+ */
+const handleError = (config: Config, error: unknown): unknown => {
+    if (config.onError && !(error instanceof HttpCancelledError)) {
+        return config.onError(error)
+    }
+
+    return Promise.reject(error)
 }
 
 /**
