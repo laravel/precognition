@@ -151,16 +151,42 @@ export function createFetchClient(options: FetchClientOptions = {}) {
                 headers[xsrfHeaderName] = xsrfToken
             }
 
-            // Handle timeout
-            let signal = config.signal
+            // Handle timeout. A given signal (such as the one Precognition uses
+            // to cancel a superseded request) still cancels the request, and
+            // the timeout applies too. A timeout is a failure, not a cancel.
+            const givenSignal = config.signal
+            let signal = givenSignal
             let timeoutId: ReturnType<typeof setTimeout> | undefined
+            let timedOut = false
+            let cancel: (() => void) | undefined
             const timeout = config.timeout ?? 30000
 
-            if (timeout > 0 && !signal) {
+            if (timeout > 0) {
                 const controller = new AbortController()
 
+                cancel = () => controller.abort()
+
+                if (givenSignal?.aborted) {
+                    cancel()
+                } else {
+                    givenSignal?.addEventListener('abort', cancel)
+                }
+
                 signal = controller.signal
-                timeoutId = setTimeout(() => controller.abort(), timeout)
+                timeoutId = setTimeout(() => {
+                    timedOut = true
+                    controller.abort()
+                }, timeout)
+            }
+
+            const cleanUp = () => {
+                if (timeoutId) {
+                    clearTimeout(timeoutId)
+                }
+
+                if (cancel) {
+                    givenSignal?.removeEventListener('abort', cancel)
+                }
             }
 
             // Prepare body (only for non-GET/DELETE requests)
@@ -181,9 +207,7 @@ export function createFetchClient(options: FetchClientOptions = {}) {
                     credentials: config.credentials ?? 'same-origin',
                 })
 
-                if (timeoutId) {
-                    clearTimeout(timeoutId)
-                }
+                cleanUp()
 
                 let data: unknown
 
@@ -207,16 +231,16 @@ export function createFetchClient(options: FetchClientOptions = {}) {
 
                 return httpResponse
             } catch (error) {
-                if (timeoutId) {
-                    clearTimeout(timeoutId)
-                }
+                cleanUp()
 
                 if (error instanceof HttpResponseError) {
                     throw error
                 }
 
                 if (error instanceof DOMException && error.name === 'AbortError') {
-                    throw new HttpCancelledError()
+                    throw timedOut
+                        ? new HttpNetworkError(`Request timed out after ${timeout}ms`)
+                        : new HttpCancelledError()
                 }
 
                 if (error instanceof TypeError) {

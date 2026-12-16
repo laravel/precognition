@@ -217,6 +217,81 @@ describe('fetchClient', () => {
         })).rejects.toThrow(HttpNetworkError)
     })
 
+    describe('timeout', () => {
+        // Like fetch: pending until its signal aborts, rejected at once if it already has.
+        const fetchUntilAborted = () => vi.fn().mockImplementation((_, { signal }) => new Promise((_, reject) => {
+            const abort = () => reject(new DOMException('Aborted', 'AbortError'))
+
+            if (signal.aborted) {
+                abort()
+            } else {
+                signal.addEventListener('abort', abort)
+            }
+        }))
+
+        beforeEach(() => vi.useFakeTimers())
+
+        afterEach(() => vi.useRealTimers())
+
+        it('throws HttpNetworkError when the request times out', async () => {
+            global.fetch = fetchUntilAborted()
+
+            const request = fetchHttpClient.request({
+                method: 'get',
+                url: 'https://laravel.com/api/users',
+                timeout: 1000,
+            })
+            const assertion = expect(request).rejects.toThrow(new HttpNetworkError('Request timed out after 1000ms'))
+
+            await vi.advanceTimersByTimeAsync(1000)
+            await assertion
+        })
+
+        it('applies the timeout when a signal is given', async () => {
+            global.fetch = fetchUntilAborted()
+
+            const request = fetchHttpClient.request({
+                method: 'get',
+                url: 'https://laravel.com/api/users',
+                signal: new AbortController().signal,
+                timeout: 1000,
+            })
+            const assertion = expect(request).rejects.toThrow(HttpNetworkError)
+
+            await vi.advanceTimersByTimeAsync(1000)
+            await assertion
+        })
+
+        it('throws HttpCancelledError when the given signal aborts before the timeout', async () => {
+            global.fetch = fetchUntilAborted()
+            const controller = new AbortController()
+
+            const request = fetchHttpClient.request({
+                method: 'get',
+                url: 'https://laravel.com/api/users',
+                signal: controller.signal,
+                timeout: 1000,
+            })
+            const assertion = expect(request).rejects.toThrow(HttpCancelledError)
+
+            controller.abort()
+            await assertion
+        })
+
+        it('throws HttpCancelledError when the given signal is already aborted', async () => {
+            global.fetch = fetchUntilAborted()
+            const controller = new AbortController()
+            controller.abort()
+
+            await expect(fetchHttpClient.request({
+                method: 'get',
+                url: 'https://laravel.com/api/users',
+                signal: controller.signal,
+                timeout: 1000,
+            })).rejects.toThrow(HttpCancelledError)
+        })
+    })
+
     it('parses text responses when content-type is not JSON', async () => {
         global.fetch = vi.fn().mockResolvedValueOnce({
             ok: true,
