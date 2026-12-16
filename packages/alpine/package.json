@@ -1,6 +1,6 @@
 {
     "name": "laravel-precognition-alpine",
-    "version": "2.1.1",
+    "version": "2.2.0",
     "description": "Laravel Precognition (Alpine).",
     "keywords": [
         "laravel",
@@ -43,7 +43,7 @@
     },
     "dependencies": {
         "es-toolkit": "^1.32.0",
-        "laravel-precognition": "2.1.1"
+        "laravel-precognition": "2.2.0"
     },
     "devDependencies": {
         "@types/alpinejs": "^3.7.1",
