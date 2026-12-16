@@ -278,6 +278,45 @@ describe('fetchClient', () => {
             await assertion
         })
 
+        it('throws HttpCancelledError when the given signal aborts while the body is read', async () => {
+            global.fetch = vi.fn().mockImplementation((_, { signal }) => Promise.resolve({
+                ok: true,
+                status: 200,
+                headers: new Headers({ 'content-type': 'application/json' }),
+                json: () => new Promise((_, reject) => {
+                    signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+                }),
+            }))
+            const controller = new AbortController()
+
+            const request = fetchHttpClient.request({
+                method: 'get',
+                url: 'https://laravel.com/api/users',
+                signal: controller.signal,
+                timeout: 1000,
+            })
+            const assertion = expect(request).rejects.toThrow(HttpCancelledError)
+
+            await vi.advanceTimersByTimeAsync(0)
+            controller.abort()
+            await assertion
+        })
+
+        it('does not listen to the given signal when the body cannot be prepared', async () => {
+            const controller = new AbortController()
+            const addEventListener = vi.spyOn(controller.signal, 'addEventListener')
+
+            await expect(fetchHttpClient.request({
+                method: 'post',
+                url: 'https://laravel.com/api/users',
+                data: { id: 1n },
+                signal: controller.signal,
+                timeout: 1000,
+            })).rejects.toThrow(TypeError)
+
+            expect(addEventListener).not.toHaveBeenCalled()
+        })
+
         it('throws HttpCancelledError when the given signal is already aborted', async () => {
             global.fetch = fetchUntilAborted()
             const controller = new AbortController()

@@ -151,9 +151,19 @@ export function createFetchClient(options: FetchClientOptions = {}) {
                 headers[xsrfHeaderName] = xsrfToken
             }
 
+            // Prepare body (only for non-GET/DELETE requests)
+            const body = ['GET', 'DELETE'].includes(method)
+                ? undefined
+                : prepareBody(config.data, headers, serializer)
+
+            if (body instanceof FormData) {
+                delete headers['Content-Type']
+            }
+
             // Handle timeout. A given signal (such as the one Precognition uses
-            // to cancel a superseded request) still cancels the request, and
-            // the timeout applies too. A timeout is a failure, not a cancel.
+            // to cancel a superseded request) still cancels the request, until
+            // its body is read, and the timeout applies too. A timeout is a
+            // failure, not a cancel.
             const givenSignal = config.signal
             let signal = givenSignal
             let timeoutId: ReturnType<typeof setTimeout> | undefined
@@ -179,25 +189,6 @@ export function createFetchClient(options: FetchClientOptions = {}) {
                 }, timeout)
             }
 
-            const cleanUp = () => {
-                if (timeoutId) {
-                    clearTimeout(timeoutId)
-                }
-
-                if (cancel) {
-                    givenSignal?.removeEventListener('abort', cancel)
-                }
-            }
-
-            // Prepare body (only for non-GET/DELETE requests)
-            const body = ['GET', 'DELETE'].includes(method)
-                ? undefined
-                : prepareBody(config.data, headers, serializer)
-
-            if (body instanceof FormData) {
-                delete headers['Content-Type']
-            }
-
             try {
                 const response = await fetch(url, {
                     method,
@@ -207,7 +198,9 @@ export function createFetchClient(options: FetchClientOptions = {}) {
                     credentials: config.credentials ?? 'same-origin',
                 })
 
-                cleanUp()
+                if (timeoutId) {
+                    clearTimeout(timeoutId)
+                }
 
                 let data: unknown
 
@@ -231,7 +224,9 @@ export function createFetchClient(options: FetchClientOptions = {}) {
 
                 return httpResponse
             } catch (error) {
-                cleanUp()
+                if (timeoutId) {
+                    clearTimeout(timeoutId)
+                }
 
                 if (error instanceof HttpResponseError) {
                     throw error
@@ -248,6 +243,10 @@ export function createFetchClient(options: FetchClientOptions = {}) {
                 }
 
                 throw error
+            } finally {
+                if (cancel) {
+                    givenSignal?.removeEventListener('abort', cancel)
+                }
             }
         },
     }
