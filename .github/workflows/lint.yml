@@ -22,10 +22,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Use Node.js 18.x
+      - name: Use Node.js 24.x
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
-          node-version: 18.x
+          node-version: 24.x
 
       - name: Install dependencies
         run: npm install
